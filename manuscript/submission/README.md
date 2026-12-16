@@ -4,6 +4,8 @@
 not a completed full-scale study, and it has no human reliability analysis. These
 files document the intended venue strategy and the work that remains.
 
+For contribution guidelines and development checks, see [CONTRIBUTING](../../CONTRIBUTING.md).
+
 | File | Purpose |
 |---|---|
 | `journal_comparison.md` | Verified venue requirements and fit assessment. |

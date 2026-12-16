@@ -385,6 +385,7 @@ for the full correction and the affected locations.
 | [`tests/`](tests/) | Integrity and consistency tests for the frame, pilot, tables, figures, manuscript, and research website. |
 | [`verification/`](verification/) | Source verification and journal-requirement records. |
 | [`planning/`](planning/) | Feasibility, roadmap, risks, decision record, and Stage 2 readiness. |
+| [CONTRIBUTING](CONTRIBUTING.md) | Contribution guidelines, development setup, and required checks. |
 | [`RESEARCH_PORTFOLIO.md`](RESEARCH_PORTFOLIO.md) | One-page research portfolio summary. |
 
 ## Licenses
