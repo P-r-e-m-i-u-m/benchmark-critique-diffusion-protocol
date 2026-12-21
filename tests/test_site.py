@@ -13,6 +13,8 @@ import pytest
 DOCS = "docs"
 CANONICAL = "https://p-r-e-m-i-u-m.github.io/benchmark-critique-diffusion-protocol/"
 REPO = "https://github.com/P-r-e-m-i-u-m/benchmark-critique-diffusion-protocol"
+ZENODO_DOI = "10.5281/zenodo.24245000"
+ZENODO_RECORD = "https://zenodo.org/records/24245000"
 
 
 class SiteParser(HTMLParser):
@@ -21,6 +23,8 @@ class SiteParser(HTMLParser):
         self.tags: list[tuple[str, dict[str, str]]] = []
         self.ids: list[str] = []
         self.text_parts: list[str] = []
+        self.bibtex_parts: list[str] = []
+        self._in_bibtex = False
         self.script_srcs: list[str] = []
         self.inline_scripts: list[tuple[str | None, str]] = []
         self._script_attrs: dict[str, str] | None = None
@@ -31,6 +35,8 @@ class SiteParser(HTMLParser):
         self.tags.append((tag, values))
         if values.get("id"):
             self.ids.append(values["id"])
+        if tag == "pre":
+            self._in_bibtex = values.get("id") == "bibtex-entry"
         if tag == "script":
             self._script_attrs = values
             self._script_text = []
@@ -46,8 +52,12 @@ class SiteParser(HTMLParser):
             self._script_text.append(data)
         else:
             self.text_parts.append(data)
+            if self._in_bibtex:
+                self.bibtex_parts.append(data)
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "pre":
+            self._in_bibtex = False
         if tag == "script" and self._script_attrs is not None:
             src = self._script_attrs.get("src")
             if src:
@@ -250,6 +260,12 @@ def test_seo_and_social_metadata(site):
         if tag == "meta" and values.get("name") == "description"
     ]
     assert len(descriptions) == 1 and len(descriptions[0]) >= 80
+    citation_dois = [
+        values["content"]
+        for tag, values in parser.tags
+        if tag == "meta" and values.get("name") == "citation_doi"
+    ]
+    assert citation_dois == [ZENODO_DOI]
     assert parser.attr("link", "rel").count("canonical") == 1
     canonical = [
         values["href"]
@@ -289,6 +305,8 @@ def test_seo_and_social_metadata(site):
     assert record["@type"] == "ScholarlyArticle"
     assert record["author"]["name"] == "Syed Abdul Aman"
     assert record["url"] == CANONICAL
+    assert record["identifier"] == f"https://doi.org/{ZENODO_DOI}"
+    assert record["sameAs"] == ZENODO_RECORD
     assert record["codeRepository"] == REPO
     assert record["dateCreated"] == "2026-11-15"
     assert "not peer reviewed" in record["creativeWorkStatus"]
@@ -315,6 +333,52 @@ def test_citation_metadata_matches_downloadable_bibtex(root: Path, site):
     citation = "Aman, S. A. (2026)."
     assert citation in parser.text
     assert "[Pilot-study preprint]" in parser.text
+
+
+def _check_bibtex_copies(readme: str, bib: str, displayed: str) -> None:
+    copies = {"README.md": readme, "docs/cite.bib": bib, "docs/index.html": displayed}
+    expected = {
+        "doi": ZENODO_DOI,
+        "version": "1.0",
+        "publisher": "Zenodo",
+        "year": "2026",
+        "note": "Pilot-study preprint; not peer reviewed",
+    }
+    entries = {}
+    for source, text in copies.items():
+        normalized = "\n".join(line.rstrip() for line in text.splitlines())
+        # Only a standalone closing brace ends this entry. The URL has nested braces.
+        blocks = re.findall(
+            r"^@misc\{aman2026benchmarkcritique,\n.*?^}$", normalized, re.M | re.S
+        )
+        assert len(blocks) == 1, f"{source}: expected one aman2026benchmarkcritique entry"
+        entry = blocks[0]
+        for field, value in expected.items():
+            values = re.findall(rf"^[ \t]*{field}[ \t]*=[ \t]*\{{(.+)\}},?$", entry, re.M)
+            assert values == [value], f"{source}: {field} should be {value!r}, got {values!r}"
+        entries[source] = entry
+
+    for source in ("README.md", "docs/index.html"):
+        assert entries[source] == entries["docs/cite.bib"], f"{source} differs from docs/cite.bib"
+
+
+def test_bibtex_copies_match(root: Path, site):
+    _, parser = site
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    assert f"]({ZENODO_RECORD})" in readme
+    assert f"](https://doi.org/{ZENODO_DOI})" in readme
+    assert parser.ids.count("bibtex-entry") == 1
+
+    fences = re.findall(r"^```bibtex[ \t]*\n(.*?)^```[ \t]*$", readme, re.M | re.S)
+    bib = (root / DOCS / "cite.bib").read_text(encoding="utf-8")
+    _check_bibtex_copies("\n".join(fences), bib, "".join(parser.bibtex_parts))
+
+
+def test_bibtex_rejects_changed_doi_in_one_copy(root: Path):
+    bib = (root / DOCS / "cite.bib").read_text(encoding="utf-8")
+    changed = bib.replace(ZENODO_DOI, ZENODO_DOI + "0", 1)
+    with pytest.raises(AssertionError, match=r"docs/index\.html: doi "):
+        _check_bibtex_copies(bib, bib, changed)
 
 
 def test_no_placeholders_or_template_copy(site):
